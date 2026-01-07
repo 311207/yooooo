@@ -1,0 +1,439 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>經典踩地雷</title>
+    <style>
+        :root {
+            --bg-color: #f0f0f0;
+            --cell-size: 30px;
+            --cell-bg: #bdbdbd;
+            --cell-border-light: #fff;
+            --cell-border-dark: #7b7b7b;
+            --font-main: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+
+        body {
+            font-family: var(--font-main);
+            background-color: var(--bg-color);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            margin: 0;
+            user-select: none; /* 防止連點時選取文字 */
+        }
+
+        h1 {
+            color: #333;
+            margin-bottom: 10px;
+        }
+
+        .game-container {
+            background-color: #c0c0c0;
+            padding: 10px;
+            border: 3px solid #fff;
+            border-right-color: #7b7b7b;
+            border-bottom-color: #7b7b7b;
+            box-shadow: 5px 5px 15px rgba(0,0,0,0.2);
+        }
+
+        .header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            background-color: #c0c0c0;
+            border: 2px solid #7b7b7b;
+            border-right-color: #fff;
+            border-bottom-color: #fff;
+            padding: 10px;
+            margin-bottom: 10px;
+            gap: 10px;
+        }
+
+        .status-box {
+            background: #000;
+            color: #ff0000;
+            font-family: 'Courier New', Courier, monospace;
+            font-size: 24px;
+            padding: 2px 5px;
+            min-width: 50px;
+            text-align: center;
+            border: 2px solid #7b7b7b;
+            border-right-color: #fff;
+            border-bottom-color: #fff;
+        }
+
+        .reset-btn {
+            font-size: 20px;
+            cursor: pointer;
+            padding: 0 5px;
+            border: 2px solid #fff;
+            border-right-color: #7b7b7b;
+            border-bottom-color: #7b7b7b;
+            background-color: #c0c0c0;
+        }
+        
+        .reset-btn:active {
+            border: 2px solid #7b7b7b;
+            border-right-color: #fff;
+            border-bottom-color: #fff;
+        }
+
+        #grid {
+            display: grid;
+            grid-template-columns: repeat(9, var(--cell-size));
+            grid-template-rows: repeat(9, var(--cell-size));
+            border: 3px solid #7b7b7b;
+            border-right-color: #fff;
+            border-bottom-color: #fff;
+        }
+
+        .cell {
+            width: var(--cell-size);
+            height: var(--cell-size);
+            background-color: var(--cell-bg);
+            border: 2px solid #fff;
+            border-right-color: #7b7b7b;
+            border-bottom-color: #7b7b7b;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: bold;
+            font-size: 18px;
+            cursor: pointer;
+            box-sizing: border-box;
+        }
+
+        /* 被按下的狀態 */
+        .cell.revealed {
+            background-color: #c0c0c0;
+            border: 1px solid #7b7b7b; /* 變平 */
+            cursor: default;
+        }
+
+        /* 數字顏色 */
+        .cell[data-num="1"] { color: blue; }
+        .cell[data-num="2"] { color: green; }
+        .cell[data-num="3"] { color: red; }
+        .cell[data-num="4"] { color: darkblue; }
+        .cell[data-num="5"] { color: brown; }
+        .cell[data-num="6"] { color: teal; }
+        .cell[data-num="7"] { color: black; }
+        .cell[data-num="8"] { color: gray; }
+
+        .cell.mine {
+            background-color: red;
+        }
+
+        .controls {
+            margin-top: 15px;
+            display: flex;
+            gap: 10px;
+        }
+        
+        select, button.difficulty-btn {
+            padding: 5px 10px;
+            font-size: 14px;
+        }
+
+    </style>
+</head>
+<body>
+
+    <h1>踩地雷</h1>
+
+    <div class="game-container">
+        <div class="header">
+            <div id="mines-count" class="status-box">010</div>
+            <button id="reset-btn" class="reset-btn">🙂</button>
+            <div id="timer" class="status-box">000</div>
+        </div>
+        <div id="grid"></div>
+    </div>
+
+    <div class="controls">
+        <label>難度：
+            <select id="difficulty-select">
+                <option value="easy">初級 (9x9, 10雷)</option>
+                <option value="medium">中級 (16x16, 40雷)</option>
+                <option value="hard">高級 (30x16, 99雷)</option>
+            </select>
+        </label>
+        <button class="difficulty-btn" onclick="startGame()">新遊戲</button>
+    </div>
+
+    <script>
+        const grid = document.getElementById('grid');
+        const minesCountDisplay = document.getElementById('mines-count');
+        const timerDisplay = document.getElementById('timer');
+        const resetBtn = document.getElementById('reset-btn');
+        const difficultySelect = document.getElementById('difficulty-select');
+
+        let width = 9;
+        let height = 9;
+        let bombAmount = 10;
+        let flags = 0;
+        let squares = [];
+        let isGameOver = false;
+        let timer;
+        let timeElapsed = 0;
+        let isFirstClick = true;
+
+        // 難度設定
+        const difficulties = {
+            easy: { w: 9, h: 9, m: 10 },
+            medium: { w: 16, h: 16, m: 40 },
+            hard: { w: 30, h: 16, m: 99 }
+        };
+
+        document.addEventListener('DOMContentLoaded', () => {
+            startGame();
+            // 阻止右鍵選單
+            grid.addEventListener('contextmenu', (e) => e.preventDefault());
+            resetBtn.addEventListener('click', startGame);
+        });
+
+        function startGame() {
+            // 讀取選擇的難度
+            const diff = difficulties[difficultySelect.value];
+            width = diff.w;
+            height = diff.h;
+            bombAmount = diff.m;
+
+            // 重置狀態
+            grid.innerHTML = '';
+            // 動態調整格子大小以避免超出畫面
+            const calcSize = Math.max(18, Math.floor(Math.min(40, 540 / width)));
+            grid.style.setProperty('--cell-size', calcSize + 'px');
+            grid.style.gridTemplateColumns = `repeat(${width}, var(--cell-size))`;
+            grid.style.gridTemplateRows = `repeat(${height}, var(--cell-size))`;
+
+            squares = [];
+            isGameOver = false;
+            flags = 0;
+            timeElapsed = 0;
+            isFirstClick = true;
+            minesCountDisplay.innerHTML = formatNumber(bombAmount);
+            timerDisplay.innerHTML = '000';
+            resetBtn.innerHTML = '🙂';
+            clearInterval(timer);
+
+            createBoard();
+            // 改成在第一次點擊時啟動計時器與放置地雷
+        }
+
+        function createBoard() {
+            // 先建立格子，全部標為 valid（不立即布雷，等第一次點擊後布雷）
+            for (let i = 0; i < width * height; i++) {
+                const square = document.createElement('div');
+                square.setAttribute('id', i);
+                square.classList.add('cell');
+                square.dataset.type = 'valid'; // 初始都為 valid
+
+                grid.appendChild(square);
+                squares.push(square);
+
+                // 左鍵點擊
+                square.addEventListener('click', function(e) {
+                    click(square);
+                });
+
+                // 右鍵插旗
+                square.oncontextmenu = function(e) {
+                    e.preventDefault();
+                    addFlag(square);
+                }
+            }
+        }
+
+        // 取得鄰居索引
+        function getNeighbors(index) {
+            const neighbors = [];
+            const x = index % width;
+            const y = Math.floor(index / width);
+            for (let dy = -1; dy <= 1; dy++) {
+                for (let dx = -1; dx <= 1; dx++) {
+                    if (dx === 0 && dy === 0) continue;
+                    const nx = x + dx;
+                    const ny = y + dy;
+                    if (nx >= 0 && nx < width && ny >= 0 && ny < height) {
+                        neighbors.push(ny * width + nx);
+                    }
+                }
+            }
+            return neighbors;
+        }
+
+        // 在第一次點擊時放置地雷，確保首格與周圍沒有地雷
+        function placeBombs(firstIndex) {
+            const excluded = new Set([firstIndex, ...getNeighbors(firstIndex)]);
+            const allowed = [];
+            for (let i = 0; i < width * height; i++) {
+                if (!excluded.has(i)) allowed.push(i);
+            }
+
+            // 如果可放置位置少於 bombAmount，則從所有不包括 firstIndex 的位置放
+            if (allowed.length < bombAmount) {
+                allowed.length = 0;
+                for (let i = 0; i < width * height; i++) {
+                    if (i !== firstIndex) allowed.push(i);
+                }
+            }
+
+            // 洗牌並挑選前 bombAmount 個位置放雷
+            for (let i = allowed.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [allowed[i], allowed[j]] = [allowed[j], allowed[i]];
+            }
+            const bombIndices = allowed.slice(0, Math.min(bombAmount, allowed.length));
+            bombIndices.forEach(i => squares[i].dataset.type = 'bomb');
+
+            // 計算每個格子的周圍地雷數
+            for (let i = 0; i < squares.length; i++) {
+                if (squares[i].dataset.type === 'valid') {
+                    const neigh = getNeighbors(i);
+                    const total = neigh.reduce((acc, idx) => acc + (squares[idx].dataset.type === 'bomb' ? 1 : 0), 0);
+                    squares[i].setAttribute('data-total', total);
+                }
+            }
+        }
+
+        // 插旗邏輯
+        function addFlag(square) {
+            if (isGameOver) return;
+            if (!square.classList.contains('revealed')) {
+                if (!square.classList.contains('flag')) {
+                    if (flags < bombAmount) {
+                        square.classList.add('flag');
+                        square.innerHTML = '🚩';
+                        flags++;
+                        minesCountDisplay.innerHTML = formatNumber(bombAmount - flags);
+                        checkForWin();
+                    }
+                } else {
+                    square.classList.remove('flag');
+                    square.innerHTML = '';
+                    flags--;
+                    minesCountDisplay.innerHTML = formatNumber(bombAmount - flags);
+                }
+            }
+        }
+
+        // 點擊邏輯
+        function click(square) {
+            let currentId = parseInt(square.id); // 轉為數字
+
+            if (isGameOver) return;
+            if (square.classList.contains('revealed') || square.classList.contains('flag')) return;
+
+            // 第一次點擊時放置地雷並啟動計時器
+            if (isFirstClick) {
+                placeBombs(currentId);
+                startTimer();
+                isFirstClick = false;
+            }
+
+            // 點到地雷
+            if (square.dataset.type === 'bomb') {
+                gameOver(square);
+                return;
+            }
+
+            let total = parseInt(square.getAttribute('data-total')) || 0;
+            if (total !== 0) {
+                square.classList.add('revealed');
+                square.innerHTML = total;
+                square.setAttribute('data-num', total); // 設定顏色樣式
+                checkForWin();
+                return;
+            }
+
+            // 若為 0，展開周圍
+            checkSquare(currentId);
+            square.classList.add('revealed');
+            checkForWin();
+        }
+
+        // 遞迴擴散 (Flood Fill) - 使用鄰居列表
+        function checkSquare(currentId) {
+            const square = document.getElementById(currentId);
+            if (!square || square.classList.contains('revealed') || square.classList.contains('flag')) return;
+
+            square.classList.add('revealed');
+            let total = parseInt(square.getAttribute('data-total')) || 0;
+            if (total !== 0) {
+                square.innerHTML = total;
+                square.setAttribute('data-num', total);
+                return;
+            }
+
+            // 若為 0，遞迴展開鄰居
+            const neigh = getNeighbors(currentId);
+            for (const n of neigh) {
+                const sq = document.getElementById(n);
+                if (sq && !sq.classList.contains('revealed') && !sq.classList.contains('flag')) {
+                    // 使用 setTimeout 防止太深遞迴阻塞 UI
+                    setTimeout(() => checkSquare(n), 0);
+                }
+            }
+        }
+
+        function gameOver(square) {
+            isGameOver = true;
+            resetBtn.innerHTML = '😵'; // 輸掉的表情
+            clearInterval(timer);
+            
+            // 顯示所有地雷
+            squares.forEach(sq => {
+                if (sq.dataset.type === 'bomb') {
+                    sq.innerHTML = '💣';
+                    sq.classList.remove('flag'); // 移除旗子以顯示地雷
+                    sq.classList.add('revealed', 'mine');
+                }
+            });
+        }
+
+        function checkForWin() {
+            let revealedCount = 0;
+            for (let i = 0; i < squares.length; i++) {
+                if (squares[i].classList.contains('revealed') && squares[i].dataset.type !== 'bomb') {
+                    revealedCount++;
+                }
+            }
+
+            if (revealedCount === (width * height - bombAmount)) {
+                isGameOver = true;
+                resetBtn.innerHTML = '😎'; // 勝利表情
+                clearInterval(timer);
+                
+                // 標記剩餘所有地雷為旗子
+                squares.forEach(sq => {
+                   if (sq.dataset.type === 'bomb' && !sq.classList.contains('flag')) {
+                       sq.classList.add('flag');
+                       sq.innerHTML = '🚩';
+                   } 
+                });
+                minesCountDisplay.innerHTML = '000';
+            }
+        }
+
+        // 計時器邏輯
+        function startTimer() {
+            timer = setInterval(() => {
+                timeElapsed++;
+                timerDisplay.innerHTML = formatNumber(timeElapsed);
+                if (timeElapsed >= 999) clearInterval(timer);
+            }, 1000);
+        }
+
+        // 格式化數字 (補零)
+        function formatNumber(num) {
+            if (num < 0) return '000';
+            return num.toString().padStart(3, '0');
+        }
+    </script>
+</body>
+</html>
